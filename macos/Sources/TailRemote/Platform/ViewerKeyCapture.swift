@@ -21,9 +21,10 @@ enum ViewerKeyCapture {
         }
     }
 
-    /// Viewer pages title themselves "<host> · TailRemote" or "<host> · <display> · TailRemote" (web/app.js).
+    /// Viewer pages title themselves "<host> · TailRemote" or "<host> · <display> · TailRemote" (web/app.js);
+    /// Chrome may append " - <profile>" to the window title.
     static func isViewerTitle(_ title: String?) -> Bool {
-        title?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasSuffix(" \u{00B7} tailremote") ?? false
+        title?.lowercased().contains(" \u{00B7} tailremote") ?? false
     }
 
     struct State {
@@ -44,9 +45,22 @@ enum ViewerKeyCapture {
     nonisolated(unsafe) private static var state = State()
     nonisolated(unsafe) private static var targetPID: pid_t = 0
 
+    nonisolated(unsafe) private static var starting = false
+
     /// Idempotent. No-op until Accessibility is granted; call again later (e.g. when opening a viewer).
+    /// The tap runs on its own thread: on the busy main thread its latency hit seconds and macOS
+    /// let shortcuts through to the client.
+    @MainActor
     static func start() {
-        guard tap == nil, AXIsProcessTrusted() else { return }
+        guard !starting, AXIsProcessTrusted() else { return }
+        starting = true
+        let thread = Thread { runTap() }
+        thread.name = "TailRemote viewer key capture"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+    }
+
+    private static func runTap() {
         let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
         guard let port = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -57,10 +71,12 @@ enum ViewerKeyCapture {
             userInfo: nil
         ) else {
             NSLog("TailRemote: viewer key capture tap unavailable")
+            DispatchQueue.main.async { starting = false }
             return
         }
         tap = port
-        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes)
+        CFRunLoopAddSource(CFRunLoopGetCurrent(), CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes)
+        CFRunLoopRun()
     }
 
     private static func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
@@ -75,7 +91,7 @@ enum ViewerKeyCapture {
         let keyDown = type == .keyDown
         // Only pay for the Accessibility lookup when the key could matter.
         var inViewer = false
-        if keyDown, isSystemShortcut(keyCode: keyCode, flags: event.flags), let pid = frontmostViewerPID() {
+        if keyDown, isSystemShortcut(keyCode: keyCode, flags: event.flags), let pid = viewerPID(pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))) {
             inViewer = true
             targetPID = pid
         }
@@ -87,16 +103,19 @@ enum ViewerKeyCapture {
         return nil
     }
 
-    private static func frontmostViewerPID() -> pid_t? {
-        guard let app = NSWorkspace.shared.frontmostApplication,
-              let bundleID = app.bundleIdentifier,
+    private static func viewerPID(_ pid: pid_t) -> pid_t? {
+        // The key event names the app it is headed for. NSWorkspace is refreshed by the busy main thread
+        // (stale here) and the system-wide AX focused-app query fails with Chrome in front.
+        guard pid > 0,
+              let bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier,
               AppDelegate.chromiumAppModeBundleIDs.contains(bundleID) else { return nil }
-        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        let axApp = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(axApp, 0.1) // a hung browser must not stall the keyboard
         var windowRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &windowRef) == .success,
               let windowRef else { return nil }
         var titleRef: CFTypeRef?
         AXUIElementCopyAttributeValue(windowRef as! AXUIElement, kAXTitleAttribute as CFString, &titleRef)
-        return isViewerTitle(titleRef as? String) ? app.processIdentifier : nil
+        return isViewerTitle(titleRef as? String) ? pid : nil
     }
 }

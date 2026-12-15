@@ -24,6 +24,8 @@ final class ViewerKeyCaptureTests: XCTestCase {
     func testViewerWindowTitle() {
         XCTAssertTrue(ViewerKeyCapture.isViewerTitle("anns-mac-mini · TailRemote"))
         XCTAssertTrue(ViewerKeyCapture.isViewerTitle("Kei’s MacBook Air · Built-in Display · TailRemote"))
+        // Chrome appends " - <profile>" to window titles when several profiles exist.
+        XCTAssertTrue(ViewerKeyCapture.isViewerTitle("Kei’s MacBook Air · TailRemote - Kei"))
         XCTAssertFalse(ViewerKeyCapture.isViewerTitle("Gmail - Inbox"))
         // Ordinary pages that merely mention TailRemote must keep local shortcuts.
         XCTAssertFalse(ViewerKeyCapture.isViewerTitle("LewisOrton/tailremote: The fast remote desktop"))
