@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.reddawn.tailremote.daemon</string>
+    <string>com.keixflutter.tailremote.daemon</string>
     <key>BundleProgram</key>
     <string>Contents/MacOS/TailRemote</string>
     <key>ProgramArguments</key>
