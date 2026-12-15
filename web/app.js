@@ -238,7 +238,9 @@ function startViewer() {
     const active = Boolean(document.fullscreenElement);
     syncFullscreenButton();
     refreshBadges();
-    if (active) navigator.keyboard?.lock?.(['Escape']).catch(() => {});
+    // Lock all keys so OS shortcuts (Cmd+Tab, Cmd+Space, Alt+Tab, Win) go to the remote host.
+    // Browser exits fullscreen on a held Escape.
+    if (active) navigator.keyboard?.lock?.()?.catch(() => {});
     else navigator.keyboard?.unlock?.();
   });
   window.addEventListener('resize', () => {
