@@ -14,6 +14,14 @@ const modifierBits = {
   MetaRight: 8,
 };
 const buttonBits = [1, 4, 2, 8, 16];
+
+// Event flags plus modifier keys still held. The macOS client strips Cmd/Ctrl from shortcut keys it
+// hands to the browser so the browser can't act on them (Cmd+W, Cmd+`); held keys restore them.
+export function keyModifiers(eventFlags, heldCodes) {
+  let flags = eventFlags;
+  for (const code of heldCodes) flags |= modifierBits[code] || 0;
+  return flags;
+}
 const clamp = (n) => Math.max(0, Math.min(1, n));
 
 export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, onBeforePaste, onRemoteClipboardAction }) {
@@ -427,7 +435,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       held.delete(event.code);
       if (latched.delete(event.code)) onModifiersChange?.();
     }
-    key(down ? 'down' : 'up', event.code, eventModifiers(event), event.repeat);
+    key(down ? 'down' : 'up', event.code, keyModifiers(eventModifiers(event), held), event.repeat);
   }
   stage.addEventListener('keydown', hardwareKey);
   stage.addEventListener('keyup', hardwareKey);

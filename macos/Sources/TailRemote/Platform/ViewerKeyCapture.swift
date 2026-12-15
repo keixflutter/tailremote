@@ -1,24 +1,19 @@
 import AppKit
 import ApplicationServices
 
-/// Sends macOS system shortcuts (Cmd+Tab, Cmd+`, Cmd+Space, Ctrl+Space, Ctrl+Arrows) to a focused
-/// TailRemote viewer window instead of letting the client OS act on them, like native remote-desktop
-/// clients do. A session event tap swallows the shortcut and re-posts it straight to the viewer's
-/// browser process, which forwards it to the remote host as a normal key. Needs Accessibility.
-/// Shortcuts the browser itself owns (Cmd+W, Cmd+Q, Cmd+H, Cmd+M) are left alone so posting them
-/// can't close or hide the viewer.
+/// Sends every Cmd/Ctrl key combination (Cmd+Tab, Cmd+`, Cmd+Space, Cmd+W, Cmd+Q, Ctrl+Arrows, ...) to a
+/// focused TailRemote viewer window instead of letting the client OS or the browser act on it, like native
+/// remote-desktop clients do. A session event tap swallows the key and re-posts it straight to the viewer's
+/// browser process with Cmd/Ctrl removed, so neither macOS nor the browser sees a shortcut. The viewer page
+/// adds the still-held Cmd/Ctrl keys back before sending the key to the remote host (web/input.js
+/// keyModifiers), so the remote host must serve a viewer with that change. Needs Accessibility.
 enum ViewerKeyCapture {
-    private static let tab: Int64 = 48, space: Int64 = 49, grave: Int64 = 50
-    private static let arrows: ClosedRange<Int64> = 123...126
+    static func isCaptured(keyCode: Int64, flags: CGEventFlags) -> Bool {
+        flags.contains(.maskCommand) || flags.contains(.maskControl)
+    }
 
-    static func isSystemShortcut(keyCode: Int64, flags: CGEventFlags) -> Bool {
-        let cmd = flags.contains(.maskCommand), ctrl = flags.contains(.maskControl)
-        switch keyCode {
-        case tab, grave: return cmd
-        case space: return cmd || ctrl
-        case arrows: return ctrl && !cmd
-        default: return false
-        }
+    static func browserFlags(_ flags: CGEventFlags) -> CGEventFlags {
+        flags.subtracting([.maskCommand, .maskControl])
     }
 
     /// Viewer pages title themselves "<host> · TailRemote" or "<host> · <display> · TailRemote" (web/app.js);
@@ -34,7 +29,7 @@ enum ViewerKeyCapture {
         /// otherwise the key would stay pressed on the remote host.
         mutating func shouldForward(keyDown: Bool, keyCode: Int64, flags: CGEventFlags, inViewer: Bool) -> Bool {
             if !keyDown { return forwardedKeys.remove(keyCode) != nil }
-            guard inViewer, isSystemShortcut(keyCode: keyCode, flags: flags) else { return false }
+            guard inViewer, isCaptured(keyCode: keyCode, flags: flags) else { return false }
             forwardedKeys.insert(keyCode)
             return true
         }
@@ -91,7 +86,7 @@ enum ViewerKeyCapture {
         let keyDown = type == .keyDown
         // Only pay for the Accessibility lookup when the key could matter.
         var inViewer = false
-        if keyDown, isSystemShortcut(keyCode: keyCode, flags: event.flags), let pid = viewerPID(pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))) {
+        if keyDown, isCaptured(keyCode: keyCode, flags: event.flags), let pid = viewerPID(pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))) {
             inViewer = true
             targetPID = pid
         }
@@ -99,6 +94,7 @@ enum ViewerKeyCapture {
             return pass
         }
         event.setIntegerValueField(.eventSourceUserData, value: marker)
+        event.flags = browserFlags(event.flags)
         event.postToPid(targetPID)
         return nil
     }

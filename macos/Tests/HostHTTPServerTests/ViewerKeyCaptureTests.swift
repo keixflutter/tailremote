@@ -3,22 +3,30 @@ import XCTest
 @testable import TailRemote
 
 final class ViewerKeyCaptureTests: XCTestCase {
-    func testSystemShortcutsAreForwarded() {
-        XCTAssertTrue(ViewerKeyCapture.isSystemShortcut(keyCode: 48, flags: .maskCommand))                 // Cmd+Tab
-        XCTAssertTrue(ViewerKeyCapture.isSystemShortcut(keyCode: 48, flags: [.maskCommand, .maskShift]))   // Cmd+Shift+Tab
-        XCTAssertTrue(ViewerKeyCapture.isSystemShortcut(keyCode: 50, flags: .maskCommand))                 // Cmd+`
-        XCTAssertTrue(ViewerKeyCapture.isSystemShortcut(keyCode: 49, flags: .maskCommand))                 // Cmd+Space
-        XCTAssertTrue(ViewerKeyCapture.isSystemShortcut(keyCode: 49, flags: .maskControl))                 // Ctrl+Space
-        XCTAssertTrue(ViewerKeyCapture.isSystemShortcut(keyCode: 123, flags: .maskControl))                // Ctrl+Left
-        XCTAssertTrue(ViewerKeyCapture.isSystemShortcut(keyCode: 126, flags: .maskControl))                // Ctrl+Up
+    func testEveryCommandOrControlComboIsCaptured() {
+        XCTAssertTrue(ViewerKeyCapture.isCaptured(keyCode: 48, flags: .maskCommand))                 // Cmd+Tab
+        XCTAssertTrue(ViewerKeyCapture.isCaptured(keyCode: 50, flags: .maskCommand))                 // Cmd+`
+        XCTAssertTrue(ViewerKeyCapture.isCaptured(keyCode: 13, flags: .maskCommand))                 // Cmd+W
+        XCTAssertTrue(ViewerKeyCapture.isCaptured(keyCode: 12, flags: .maskCommand))                 // Cmd+Q
+        XCTAssertTrue(ViewerKeyCapture.isCaptured(keyCode: 17, flags: [.maskCommand, .maskShift]))   // Cmd+Shift+T
+        XCTAssertTrue(ViewerKeyCapture.isCaptured(keyCode: 53, flags: [.maskCommand, .maskAlternate])) // Cmd+Opt+Esc
+        XCTAssertTrue(ViewerKeyCapture.isCaptured(keyCode: 49, flags: .maskControl))                 // Ctrl+Space
+        XCTAssertTrue(ViewerKeyCapture.isCaptured(keyCode: 123, flags: .maskControl))                // Ctrl+Left
     }
 
-    func testOrdinaryKeysAreLeftAlone() {
-        XCTAssertFalse(ViewerKeyCapture.isSystemShortcut(keyCode: 48, flags: []))                          // Tab
-        XCTAssertFalse(ViewerKeyCapture.isSystemShortcut(keyCode: 49, flags: .maskShift))                  // Shift+Space
-        XCTAssertFalse(ViewerKeyCapture.isSystemShortcut(keyCode: 123, flags: .maskCommand))               // Cmd+Left
-        XCTAssertFalse(ViewerKeyCapture.isSystemShortcut(keyCode: 13, flags: .maskCommand))                // Cmd+W
-        XCTAssertFalse(ViewerKeyCapture.isSystemShortcut(keyCode: 12, flags: .maskCommand))                // Cmd+Q
+    func testPlainTypingIsLeftAlone() {
+        XCTAssertFalse(ViewerKeyCapture.isCaptured(keyCode: 48, flags: []))                          // Tab
+        XCTAssertFalse(ViewerKeyCapture.isCaptured(keyCode: 49, flags: .maskShift))                  // Shift+Space
+        XCTAssertFalse(ViewerKeyCapture.isCaptured(keyCode: 0, flags: .maskAlternate))               // Opt+A (å)
+    }
+
+    func testForwardedFlagsDropCommandAndControlOnly() {
+        // The browser must not see Cmd/Ctrl (or it acts on Cmd+W etc.); the viewer restores them from held keys.
+        let stripped = ViewerKeyCapture.browserFlags([.maskCommand, .maskControl, .maskShift, .maskAlternate])
+        XCTAssertFalse(stripped.contains(.maskCommand))
+        XCTAssertFalse(stripped.contains(.maskControl))
+        XCTAssertTrue(stripped.contains(.maskShift))
+        XCTAssertTrue(stripped.contains(.maskAlternate))
     }
 
     func testViewerWindowTitle() {
